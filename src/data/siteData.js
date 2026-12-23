@@ -1,4 +1,6 @@
-import videoPortas from '../../assets/video/0525-otimizado.mp4'
+import introVideo from '../../assets/video/1223-otimizado.mp4'
+
+import { cabinetCarousel, trussCarousel } from './workCarousels'
 
 import capaTopoCarpintaria from '../../assets/CAPA-TOPO-73.jpeg'
 import capaRodapeCarpintaria from '../../assets/CAPA-RODAPE.jpeg'
@@ -158,6 +160,8 @@ export const fixedGallerySections = {
           { src: madeiramento2, alt: 'Madeiramento aparente em estrutura de madeira' },
         ],
       },
+      cabinetCarousel,
+      trussCarousel,
     ],
   },
   alvenaria: {
@@ -234,7 +238,7 @@ export const defaultPublishedContent = {
     region: 'São José e Grande Florianópolis',
   },
   introVideo: {
-    media: videoPortas,
+    media: introVideo,
     quote: 'Construindo com qualidade, compromisso e serviço bem feito.',
     description:
       'Do estrutural ao acabamento, cada etapa é feita com cuidado, firmeza e respeito ao projeto.',

@@ -66,7 +66,15 @@ function mapManifestAssets(html, manifest) {
 }
 
 function collectAssetUrls(html) {
-  return [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1])
+  const urls = [...html.matchAll(/\b(?:src|href|poster)="([^"]+)"/g)].map((match) => match[1])
+
+  for (const [, srcset] of html.matchAll(/\bsrcset="([^"]+)"/g)) {
+    for (const candidate of srcset.split(',')) {
+      urls.push(candidate.trim().split(/\s+/, 1)[0])
+    }
+  }
+
+  return urls
 }
 
 const vite = await createServer({

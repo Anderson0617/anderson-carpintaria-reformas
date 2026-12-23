@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import AdminPanel, { updateByPath } from './components/AdminPanel'
 import AnalyticsConsent from './components/AnalyticsConsent'
 import Carousel from './components/Carousel'
+import IntroVideo from './components/IntroVideo'
 import ReviewSection from './components/ReviewSection'
+import { deckCarousel } from './data/workCarousels'
 import { trackWhatsAppClick } from './lib/analytics'
 import {
   SITE_PASSWORD,
@@ -1474,23 +1476,11 @@ function App() {
                     height={1024}
                   />
                 </div>
-                <div className="video-card panel">
-                  <video
-                    key={content.introVideo.media}
-                    autoPlay
-                    muted
-                    loop
-                    playsInline
-                    preload="auto"
-                    controls={false}
-                  >
-                    <source src={content.introVideo.media} type="video/mp4" />
-                  </video>
-                  <div className="video-card__copy">
-                    <h3>{content.introVideo.quote}</h3>
-                    <p>{content.introVideo.description}</p>
-                  </div>
-                </div>
+                <IntroVideo {...content.introVideo} />
+              </div>
+
+              <div className="hero__project">
+                <Carousel {...deckCarousel} fit="contain" woodFrame overlayRotation />
               </div>
             </div>
           </section>
@@ -1552,7 +1542,8 @@ function App() {
                       title={carousel.title}
                       description={carousel.description}
                       images={carousel.images}
-                      altPrefix={carousel.title}
+                      fit={carousel.fit}
+                      overlayRotation={carousel.overlayRotation}
                     />
                   ))}
                 </div>
@@ -1585,7 +1576,6 @@ function App() {
                       title={carousel.title}
                       description={carousel.description}
                       images={carousel.images}
-                      altPrefix={carousel.title}
                     />
                   ))}
                 </div>
