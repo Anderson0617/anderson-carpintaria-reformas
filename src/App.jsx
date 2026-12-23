@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import AdminPanel, { updateByPath } from './components/AdminPanel'
+import AnalyticsConsent from './components/AnalyticsConsent'
 import Carousel from './components/Carousel'
 import ReviewSection from './components/ReviewSection'
+import { trackWhatsAppClick } from './lib/analytics'
 import {
   SITE_PASSWORD,
   defaultDraftContent,
@@ -40,7 +42,7 @@ import {
   listRecentVisits,
   incrementSiteVisits,
 } from './lib/visitors'
-import { getApproxLocation, getOrCreateVisitorSessionId } from './lib/location'
+import { getOrCreateVisitorSessionId } from './lib/location'
 import { isGithubPublishConfigured, publishGithubWorkflow } from './lib/githubPublish'
 import { listGithubHiddenState } from './lib/githubVisibility'
 import { EDITABLE_MEDIA_PATHS, isDataUrl, listPublicEditableMedia, uploadEditableMediaAssets } from './lib/mediaAssets'
@@ -315,7 +317,6 @@ function App() {
   const [visitCountReady, setVisitCountReady] = useState(false)
   const [recentVisits, setRecentVisits] = useState([])
   const [recentVisitsLoading, setRecentVisitsLoading] = useState(false)
-  const [visitorLocation, setVisitorLocation] = useState(null)
   const [githubPublishPending, setGithubPublishPending] = useState(false)
   const [githubPublishStatus, setGithubPublishStatus] = useState('idle')
   const [githubPublishMessage, setGithubPublishMessage] = useState('Aguardando')
@@ -603,25 +604,12 @@ function App() {
     let cancelled = false
 
     async function syncVisitCount({ increment = false } = {}) {
-      let nextGoogleCount = getCachedGoogleVisitCount()
-      let location = visitorLocation
-
       try {
-        if (!location) {
-          location = await getApproxLocation()
-          if (!cancelled) {
-            setVisitorLocation(location)
-          }
-        }
-      } catch (error) {
-        console.error('Erro ao carregar localização aproximada', error)
-      }
+        let nextGoogleCount = getCachedGoogleVisitCount()
 
-      try {
         if (isSupabaseConfigured && increment) {
           try {
             await incrementSiteVisits({
-              location,
               sessionId: getOrCreateVisitorSessionId(),
             })
           } catch (error) {
@@ -684,7 +672,7 @@ function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('focus', handleWindowFocus)
     }
-  }, [visitorLocation])
+  }, [])
 
   function showToast(message) {
     setPublishMessage(message)
@@ -847,16 +835,7 @@ function App() {
 
   async function handleCreateReview(review) {
     try {
-      const location = visitorLocation ?? (isSupabaseConfigured ? await getApproxLocation() : null)
-
-      if (location) {
-        setVisitorLocation(location)
-      }
-
-      await createSupabaseReview({
-        ...review,
-        ...location,
-      })
+      await createSupabaseReview(review)
 
       if (adminOpen) {
         await refreshAdminReviews({ silent: true })
@@ -1401,6 +1380,7 @@ function App() {
       label: 'Falar no WhatsApp',
       href: WHATSAPP_CATALOG_LINK,
       variant: 'secondary',
+      onClick: () => trackWhatsAppClick('hero'),
     },
   ]
 
@@ -1641,6 +1621,7 @@ function App() {
                   href={WHATSAPP_CATALOG_LINK}
                   target="_blank"
                   rel="noreferrer"
+                  onClick={() => trackWhatsAppClick('footer')}
                 >
                   WhatsApp: {content.hero.whatsapp}
                 </a>
@@ -1651,6 +1632,7 @@ function App() {
 
             <p className="footer__closing">{content.footer.closing}</p>
             <p className="footer__count">Visitas: {visitCountReady ? visitCount.toLocaleString('pt-BR') : '...'}</p>
+            <AnalyticsConsent />
           </div>
 
           <button
