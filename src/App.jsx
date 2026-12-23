@@ -370,50 +370,107 @@ function App() {
 
   useEffect(() => {
     const grid = serviceGridRef.current
-    if (!grid || typeof window === 'undefined') {
+    if (!grid || !window.IntersectionObserver) {
       return undefined
     }
 
     const mediaQuery = window.matchMedia('(max-width: 720px)')
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const hover = window.matchMedia('(hover: hover)')
+    const visibleFraction = 0.25
     let intervalId
+    let animationFrame = null
+    let lastManualScroll = -Infinity
 
-    function startCarousel() {
-      if (!mediaQuery.matches) {
-        grid.scrollTo({ left: 0, behavior: 'auto' })
+    function stopScroll() {
+      if (animationFrame === null) {
         return
       }
 
-      intervalId = window.setInterval(() => {
-        const firstCard = grid.querySelector('.service-card')
-        if (!firstCard) {
-          return
+      window.cancelAnimationFrame(animationFrame)
+      animationFrame = null
+      grid.classList.remove('service-grid--advancing')
+    }
+
+    function advanceService() {
+      const interacting = grid.matches(':focus-within') || (hover.matches && grid.matches(':hover'))
+      if (document.hidden || interacting || performance.now() - lastManualScroll < 800) {
+        return
+      }
+
+      const firstCard = grid.querySelector('.service-card')
+      if (!firstCard) {
+        return
+      }
+
+      const gap = Number.parseFloat(window.getComputedStyle(grid).columnGap) || 0
+      const from = grid.scrollLeft
+      const last = grid.scrollWidth - grid.clientWidth
+      const to = from >= last - 8 ? 0 : Math.min(last, from + firstCard.getBoundingClientRect().width + gap)
+      const start = performance.now()
+      grid.classList.add('service-grid--advancing')
+
+      function animate(now) {
+        const progress = Math.max(0, Math.min(1, (now - start) / 350))
+        const eased = progress * progress * (3 - 2 * progress)
+        grid.scrollLeft = from + (to - from) * eased
+        if (progress < 1) {
+          animationFrame = window.requestAnimationFrame(animate)
+        } else {
+          stopScroll()
         }
+      }
 
-        const cardWidth = firstCard.getBoundingClientRect().width
-        const gridStyles = window.getComputedStyle(grid)
-        const gap = Number.parseFloat(gridStyles.columnGap || gridStyles.gap || '0')
-        const step = cardWidth + gap
-        const maxScrollLeft = grid.scrollWidth - grid.clientWidth
-        const nextScrollLeft = grid.scrollLeft + step
-
-        grid.scrollTo({
-          left: nextScrollLeft >= maxScrollLeft - 8 ? 0 : nextScrollLeft,
-          behavior: 'smooth',
-        })
-      }, 3600)
+      animationFrame = window.requestAnimationFrame(animate)
     }
 
-    function handleViewportChange() {
+    function stopRotation() {
       window.clearInterval(intervalId)
-      startCarousel()
+      stopScroll()
     }
 
-    startCarousel()
-    mediaQuery.addEventListener('change', handleViewportChange)
+    const observer = new IntersectionObserver(([entry]) => {
+      stopRotation()
+      if (entry.intersectionRatio >= visibleFraction && mediaQuery.matches && !reducedMotion.matches) {
+        intervalId = window.setInterval(advanceService, 3030)
+      }
+    }, { threshold: visibleFraction })
+
+    function updateRotation() {
+      stopRotation()
+      observer.disconnect()
+      if (!mediaQuery.matches) {
+        grid.scrollLeft = 0
+      } else if (!reducedMotion.matches) {
+        observer.observe(grid)
+      }
+    }
+
+    function pauseForInteraction() {
+      lastManualScroll = performance.now()
+      stopScroll()
+    }
+
+    function trackManualScroll() {
+      if (animationFrame === null) {
+        lastManualScroll = performance.now()
+      }
+    }
+
+    const manualEvents = ['pointerdown', 'wheel', 'keydown']
+    updateRotation()
+    mediaQuery.addEventListener('change', updateRotation)
+    reducedMotion.addEventListener('change', updateRotation)
+    grid.addEventListener('scroll', trackManualScroll, { passive: true })
+    manualEvents.forEach((event) => grid.addEventListener(event, pauseForInteraction, { passive: true }))
 
     return () => {
-      window.clearInterval(intervalId)
-      mediaQuery.removeEventListener('change', handleViewportChange)
+      stopRotation()
+      observer.disconnect()
+      mediaQuery.removeEventListener('change', updateRotation)
+      reducedMotion.removeEventListener('change', updateRotation)
+      grid.removeEventListener('scroll', trackManualScroll)
+      manualEvents.forEach((event) => grid.removeEventListener(event, pauseForInteraction))
     }
   }, [])
 
@@ -1536,7 +1593,7 @@ function App() {
                   text={fixedGallerySections.carpintaria.intro}
                 />
                 <div className="gallery-grid">
-                  {fixedGallerySections.carpintaria.carousels.map((carousel) => (
+                  {fixedGallerySections.carpintaria.carousels.map((carousel, index) => (
                     <Carousel
                       key={carousel.id}
                       title={carousel.title}
@@ -1544,6 +1601,7 @@ function App() {
                       images={carousel.images}
                       fit={carousel.fit}
                       overlayRotation={carousel.overlayRotation}
+                      rotationOrder={index + 1}
                     />
                   ))}
                 </div>
@@ -1570,12 +1628,13 @@ function App() {
                   text={fixedGallerySections.alvenaria.intro}
                 />
                 <div className="gallery-grid">
-                  {fixedGallerySections.alvenaria.carousels.map((carousel) => (
+                  {fixedGallerySections.alvenaria.carousels.map((carousel, index) => (
                     <Carousel
                       key={carousel.id}
                       title={carousel.title}
                       description={carousel.description}
                       images={carousel.images}
+                      rotationOrder={fixedGallerySections.carpintaria.carousels.length + index + 1}
                     />
                   ))}
                 </div>

@@ -628,6 +628,16 @@
   border-radius: 24px;
   background: rgba(2, 8, 17, 0.88);
   border: 1px solid rgba(137, 177, 255, 0.14);
+  --carousel-slide-offset: 100%;
+}
+
+.carousel-frame--backward {
+  --carousel-slide-offset: -100%;
+}
+
+.carousel-slide {
+  position: absolute;
+  inset: 0;
 }
 
 .carousel-slide,
@@ -642,6 +652,36 @@
 
 .carousel-frame--contain img {
   object-fit: contain;
+}
+
+.carousel-slide--preparing {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.carousel-slide--entering {
+  animation: carousel-slide-in 350ms ease-in-out both;
+}
+
+.carousel-slide--leaving {
+  animation: carousel-slide-out 350ms ease-in-out both;
+}
+
+@keyframes carousel-slide-in {
+  from { transform: translateX(var(--carousel-slide-offset)); }
+  to { transform: translateX(0); }
+}
+
+@keyframes carousel-slide-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(calc(-1 * var(--carousel-slide-offset))); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .carousel-slide--entering,
+  .carousel-slide--leaving {
+    animation: none;
+  }
 }
 
 .gallery-carousel--wood {
@@ -1536,6 +1576,10 @@ textarea {
 
   .service-grid::-webkit-scrollbar {
     display: none;
+  }
+
+  .service-grid--advancing {
+    scroll-snap-type: none;
   }
 
   .service-card {
