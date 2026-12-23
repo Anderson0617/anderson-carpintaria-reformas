@@ -1,4 +1,4 @@
-import { getSupabaseClient } from './supabase'
+import { getPublicSupabaseClient, getSupabaseClient } from './supabase'
 
 const REVIEWS_TABLE = 'reviews'
 const GITHUB_REVIEWS_URL = `${import.meta.env.BASE_URL}published/reviews.json`
@@ -39,7 +39,7 @@ function sortReviews(reviews) {
 }
 
 export async function listPublicReviews() {
-  const supabase = getSupabaseClient()
+  const supabase = getPublicSupabaseClient()
   const { data, error } = await supabase
     .from(REVIEWS_TABLE)
     .select('id, stars, comment, status, created_at')
@@ -97,11 +97,9 @@ export function mergePublicReviewLists(githubReviews, supabaseReviews) {
   return sortReviews([...merged.values()])
 }
 
-export async function listAdminReviews(adminPassword) {
+export async function listAdminReviews() {
   const supabase = getSupabaseClient()
-  const { data, error } = await supabase.rpc('admin_list_reviews', {
-    admin_password: adminPassword,
-  })
+  const { data, error } = await supabase.rpc('admin_list_reviews')
 
   if (error) {
     throw error
@@ -111,18 +109,11 @@ export async function listAdminReviews(adminPassword) {
 }
 
 export async function createReview(review) {
-  const supabase = getSupabaseClient()
+  const supabase = getPublicSupabaseClient()
   const { error } = await supabase.from(REVIEWS_TABLE).insert({
     stars: review.stars,
     comment: review.comment,
     status: review.status,
-    country: review.country ?? null,
-    country_code: review.countryCode ?? null,
-    region: review.region ?? null,
-    region_code: review.regionCode ?? null,
-    city: review.city ?? null,
-    neighborhood: review.neighborhood ?? null,
-    precision: review.precision ?? 'unknown',
   })
 
   if (error) {
@@ -130,12 +121,11 @@ export async function createReview(review) {
   }
 }
 
-export async function updateReviewStatus(reviewId, nextStatus, adminPassword) {
+export async function updateReviewStatus(reviewId, nextStatus) {
   const supabase = getSupabaseClient()
   const { error } = await supabase.rpc('admin_update_review_status', {
     review_id: reviewId,
     next_status: nextStatus,
-    admin_password: adminPassword,
   })
 
   if (error) {
@@ -143,11 +133,10 @@ export async function updateReviewStatus(reviewId, nextStatus, adminPassword) {
   }
 }
 
-export async function deleteReview(reviewId, adminPassword) {
+export async function deleteReview(reviewId) {
   const supabase = getSupabaseClient()
   const { error } = await supabase.rpc('admin_delete_review', {
     review_id: reviewId,
-    admin_password: adminPassword,
   })
 
   if (error) {

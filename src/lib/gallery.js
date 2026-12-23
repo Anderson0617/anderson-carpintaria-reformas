@@ -1,7 +1,7 @@
-import { getSupabaseClient } from './supabase'
+import { getPublicSupabaseClient, getSupabaseClient } from './supabase'
+import { ADMIN_MEDIA_URL_SECONDS, GALLERY_BUCKET, PUBLIC_MEDIA_URL_SECONDS, signGalleryPaths } from './galleryStorage'
 
 const GALLERY_TABLE = 'gallery_entries'
-export const GALLERY_BUCKET = 'site-gallery'
 const GALLERY_CATEGORIES = ['carpintaria', 'alvenaria']
 const GITHUB_GALLERY_URL = `${import.meta.env.BASE_URL}published/gallery.json`
 
@@ -15,13 +15,7 @@ function buildGithubJsonUrl(baseUrl, cacheBuster) {
   return `${normalizedBase}${separator}t=${encodeURIComponent(cacheBuster)}`
 }
 
-function getPublicImageUrl(imagePath) {
-  const supabase = getSupabaseClient()
-  const { data } = supabase.storage.from(GALLERY_BUCKET).getPublicUrl(imagePath)
-  return data.publicUrl
-}
-
-function normalizeGalleryEntry(row) {
+function normalizeGalleryEntry(row, src = '') {
   return {
     id: row.id,
     category: row.category,
@@ -29,15 +23,17 @@ function normalizeGalleryEntry(row) {
     description: row.description ?? '',
     status: row.status,
     imagePath: row.image_path,
-    src: getPublicImageUrl(row.image_path),
+    src,
     createdAt: row.created_at,
     publishedAt: row.published_at,
     sortOrder: row.sort_order ?? null,
   }
 }
 
-function normalizeGalleryEntries(rows) {
-  return (rows ?? []).map(normalizeGalleryEntry)
+async function normalizeGalleryEntries(client, rows, expiresIn) {
+  const entries = rows ?? []
+  const urls = await signGalleryPaths(client, entries.map((entry) => entry.image_path), expiresIn)
+  return entries.map((entry) => normalizeGalleryEntry(entry, urls.get(entry.image_path)))
 }
 
 function getGithubImageUrl(imagePath) {
@@ -110,7 +106,7 @@ export function mergePublicGalleryEntries(githubEntries, supabaseEntries) {
 }
 
 export async function listPublicGalleryEntries() {
-  const supabase = getSupabaseClient()
+  const supabase = getPublicSupabaseClient()
   const { data, error } = await supabase
     .from(GALLERY_TABLE)
     .select('id, category, name, description, status, image_path, created_at, published_at, sort_order')
@@ -122,7 +118,8 @@ export async function listPublicGalleryEntries() {
     throw error
   }
 
-  return normalizeGalleryEntries(data)
+  const entries = await normalizeGalleryEntries(supabase, data, PUBLIC_MEDIA_URL_SECONDS)
+  return entries.filter((entry) => entry.src)
 }
 
 export async function listGithubGalleryEntries({ cacheBuster } = {}) {
@@ -149,20 +146,18 @@ export async function listGithubGalleryEntries({ cacheBuster } = {}) {
   ]
 }
 
-export async function listAdminGalleryEntries(adminPassword) {
+export async function listAdminGalleryEntries() {
   const supabase = getSupabaseClient()
-  const { data, error } = await supabase.rpc('admin_list_gallery_entries', {
-    admin_password: adminPassword,
-  })
+  const { data, error } = await supabase.rpc('admin_list_gallery_entries')
 
   if (error) {
     throw error
   }
 
-  return normalizeGalleryEntries(data)
+  return normalizeGalleryEntries(supabase, data, ADMIN_MEDIA_URL_SECONDS)
 }
 
-export async function uploadGalleryEntry({ file, category, adminPassword }) {
+export async function uploadGalleryEntry({ file, category }) {
   validateCategory(category)
 
   const supabase = getSupabaseClient()
@@ -177,15 +172,16 @@ export async function uploadGalleryEntry({ file, category, adminPassword }) {
     throw uploadError
   }
 
-  const { data, error } = await supabase.rpc('admin_insert_gallery_entry', {
+  const { data, error, status } = await supabase.rpc('admin_insert_gallery_entry', {
     entry_category: category,
     entry_name: file.name,
     entry_image_path: imagePath,
-    admin_password: adminPassword,
   })
 
   if (error) {
-    await supabase.storage.from(GALLERY_BUCKET).remove([imagePath])
+    if (status >= 400 && status < 500) {
+      await supabase.storage.from(GALLERY_BUCKET).remove([imagePath])
+    }
     throw error
   }
 
@@ -193,12 +189,11 @@ export async function uploadGalleryEntry({ file, category, adminPassword }) {
   return normalizeGalleryEntry(row)
 }
 
-export async function updateGalleryEntryDescription(entryId, description, adminPassword) {
+export async function updateGalleryEntryDescription(entryId, description) {
   const supabase = getSupabaseClient()
   const { error } = await supabase.rpc('admin_update_gallery_entry_description', {
     entry_id: entryId,
     next_description: description,
-    admin_password: adminPassword,
   })
 
   if (error) {
@@ -206,21 +201,9 @@ export async function updateGalleryEntryDescription(entryId, description, adminP
   }
 }
 
-export async function publishGalleryEntries(adminPassword) {
-  const supabase = getSupabaseClient()
-  const { error } = await supabase.rpc('admin_publish_gallery_entries', {
-    admin_password: adminPassword,
-  })
-
-  if (error) {
-    throw error
-  }
-}
-
-export async function publishGalleryEntriesByIds(adminPassword, entryIds) {
+export async function publishGalleryEntriesByIds(entryIds) {
   const supabase = getSupabaseClient()
   const { error } = await supabase.rpc('admin_publish_gallery_entries_by_ids', {
-    admin_password: adminPassword,
     entry_ids: entryIds,
   })
 
@@ -229,19 +212,18 @@ export async function publishGalleryEntriesByIds(adminPassword, entryIds) {
   }
 }
 
-export async function deleteGalleryEntry(entry, adminPassword) {
+export async function deleteGalleryEntry(entry) {
   const supabase = getSupabaseClient()
-  const { error } = await supabase.rpc('admin_delete_gallery_entry', {
+  const { data: imagePath, error } = await supabase.rpc('admin_delete_gallery_entry', {
     entry_id: entry.id,
-    admin_password: adminPassword,
   })
 
   if (error) {
     throw error
   }
 
-  if (entry.imagePath) {
-    const { error: storageError } = await supabase.storage.from(GALLERY_BUCKET).remove([entry.imagePath])
+  if (imagePath) {
+    const { error: storageError } = await supabase.storage.from(GALLERY_BUCKET).remove([imagePath])
     if (storageError) {
       throw storageError
     }

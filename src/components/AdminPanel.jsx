@@ -284,6 +284,7 @@ function AdminPanel({
   extraPhotosLoading,
   extraPhotoActionPending,
   onClose,
+  onSignOut,
   onAddExtraPhotos,
   onUpdateExtraPhoto,
   onDeletePendingExtraPhoto,
@@ -433,9 +434,14 @@ function AdminPanel({
             <span className="panel__label">ADM</span>
             <h2>Painel administrativo</h2>
           </div>
-          <button type="button" className="button button--ghost button--small" onClick={onClose}>
-            Fechar
-          </button>
+          <div className="admin-header__actions">
+            <button type="button" className="button button--ghost button--small" onClick={onSignOut}>
+              Sair
+            </button>
+            <button type="button" className="button button--ghost button--small" onClick={onClose}>
+              Fechar
+            </button>
+          </div>
         </header>
 
         <VisitorsPanel visitCount={visitCount} visits={recentVisits} loading={recentVisitsLoading} />

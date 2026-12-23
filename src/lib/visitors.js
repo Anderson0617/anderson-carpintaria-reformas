@@ -1,4 +1,4 @@
-import { getSupabaseClient } from './supabase'
+import { getPublicSupabaseClient, getSupabaseClient } from './supabase'
 
 const VISITS_TABLE = 'site_visits'
 const VISITS_ROW_ID = 1
@@ -134,7 +134,7 @@ export async function getGoogleSiteVisits() {
 }
 
 export async function getSiteVisits() {
-  const supabase = getSupabaseClient()
+  const supabase = getPublicSupabaseClient()
   const { data, error } = await supabase
     .from(VISITS_TABLE)
     .select('total_visits')
@@ -149,7 +149,7 @@ export async function getSiteVisits() {
 }
 
 export async function incrementSiteVisits({ location = null, sessionId = null } = {}) {
-  const supabase = getSupabaseClient()
+  const supabase = getPublicSupabaseClient()
   const { data, error } = await supabase.rpc('increment_site_visits', {
     visitor_country: location?.country ?? null,
     visitor_country_code: location?.countryCode ?? null,
@@ -168,11 +168,9 @@ export async function incrementSiteVisits({ location = null, sessionId = null } 
   return normalizeVisitCount(data)
 }
 
-export async function listRecentVisits(adminPassword) {
+export async function listRecentVisits() {
   const supabase = getSupabaseClient()
-  const { data, error } = await supabase.rpc('admin_list_recent_visits', {
-    admin_password: adminPassword,
-  })
+  const { data, error } = await supabase.rpc('admin_list_recent_visits')
 
   if (error) {
     throw error

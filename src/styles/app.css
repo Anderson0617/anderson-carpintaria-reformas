@@ -1112,6 +1112,12 @@ textarea {
   gap: 10px;
 }
 
+.admin-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .admin-footer__actions {
   width: 100%;
   display: grid;

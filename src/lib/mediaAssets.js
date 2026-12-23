@@ -1,5 +1,5 @@
-import { GALLERY_BUCKET } from './gallery'
-import { getSupabaseClient } from './supabase'
+import { GALLERY_BUCKET, PUBLIC_MEDIA_URL_SECONDS, signGalleryPaths } from './galleryStorage'
+import { getPublicSupabaseClient, getSupabaseClient } from './supabase'
 
 const EDITABLE_MEDIA_TABLE = 'editable_media_assets'
 
@@ -25,12 +25,6 @@ function validateMediaKey(key) {
   }
 }
 
-function getPublicImageUrl(imagePath) {
-  const supabase = getSupabaseClient()
-  const { data } = supabase.storage.from(GALLERY_BUCKET).getPublicUrl(imagePath)
-  return data.publicUrl
-}
-
 function getExtensionFromType(type) {
   return MIME_EXTENSION_MAP[type] || 'jpg'
 }
@@ -54,7 +48,7 @@ export function isDataUrl(value) {
 }
 
 export async function listPublicEditableMedia() {
-  const supabase = getSupabaseClient()
+  const supabase = getPublicSupabaseClient()
   const { data, error } = await supabase
     .from(EDITABLE_MEDIA_TABLE)
     .select('media_key, storage_path')
@@ -64,15 +58,18 @@ export async function listPublicEditableMedia() {
     throw error
   }
 
-  return Object.fromEntries(
-    (data ?? []).map((row) => [row.media_key, getPublicImageUrl(row.storage_path)]),
-  )
+  const assets = data ?? []
+  const urls = await signGalleryPaths(supabase, assets.map((asset) => asset.storage_path), PUBLIC_MEDIA_URL_SECONDS)
+  return Object.fromEntries(assets.flatMap((asset) => {
+    const url = urls.get(asset.storage_path)
+    return url ? [[asset.media_key, url]] : []
+  }))
 }
 
-export async function uploadEditableMediaAssets({ assets, adminPassword }) {
+export async function uploadEditableMediaAssets({ assets }) {
   const supabase = getSupabaseClient()
-  const uploadedPaths = []
-  const uploadedUrls = {}
+  const uploaded = []
+  const bucket = supabase.storage.from(GALLERY_BUCKET)
 
   try {
     for (const [key, dataUrl] of Object.entries(assets)) {
@@ -81,9 +78,9 @@ export async function uploadEditableMediaAssets({ assets, adminPassword }) {
       const blob = await dataUrlToBlob(dataUrl)
       const storagePath = createStoragePath(key, blob.type)
 
-      const { error: uploadError } = await supabase.storage.from(GALLERY_BUCKET).upload(storagePath, blob, {
+      const { error: uploadError } = await bucket.upload(storagePath, blob, {
         cacheControl: '3600',
-        upsert: true,
+        upsert: false,
         contentType: blob.type || undefined,
       })
 
@@ -91,26 +88,29 @@ export async function uploadEditableMediaAssets({ assets, adminPassword }) {
         throw uploadError
       }
 
-      uploadedPaths.push(storagePath)
-
-      const { error: upsertError } = await supabase.rpc('admin_upsert_editable_media_asset', {
-        asset_key: key,
-        asset_storage_path: storagePath,
-        admin_password: adminPassword,
-      })
-
-      if (upsertError) {
-        throw upsertError
-      }
-
-      uploadedUrls[key] = getPublicImageUrl(storagePath)
+      uploaded.push({ media_key: key, storage_path: storagePath })
     }
 
-    return uploadedUrls
   } catch (error) {
-    if (uploadedPaths.length) {
-      await supabase.storage.from(GALLERY_BUCKET).remove(uploadedPaths)
+    if (uploaded.length) {
+      await bucket.remove(uploaded.map((asset) => asset.storage_path))
     }
     throw error
   }
+
+  if (!uploaded.length) return {}
+
+  const { error, status } = await supabase.rpc('admin_upsert_editable_media_assets', { assets: uploaded })
+  if (error) {
+    if (status >= 400 && status < 500) {
+      await bucket.remove(uploaded.map((asset) => asset.storage_path))
+    }
+    throw error
+  }
+
+  const urls = await signGalleryPaths(getPublicSupabaseClient(), uploaded.map((asset) => asset.storage_path), PUBLIC_MEDIA_URL_SECONDS)
+  return Object.fromEntries(uploaded.flatMap((asset) => {
+    const url = urls.get(asset.storage_path)
+    return url ? [[asset.media_key, url]] : []
+  }))
 }

@@ -26,28 +26,6 @@ on conflict (id) do nothing;
 alter table public.site_visits enable row level security;
 alter table public.site_visit_events enable row level security;
 
-revoke all on table public.site_visits from anon;
-revoke all on table public.site_visit_events from anon;
-grant select on table public.site_visits to anon;
-
-drop policy if exists "public can read site visits" on public.site_visits;
-create policy "public can read site visits"
-on public.site_visits
-for select
-to anon
-using (id = 1);
-
-grant select on table public.site_visit_events to anon;
-
-drop policy if exists "public cannot read visit events" on public.site_visit_events;
-create policy "public cannot read visit events"
-on public.site_visit_events
-for select
-to anon
-using (false);
-
-drop function if exists public.increment_site_visits();
-drop function if exists public.increment_site_visits(text, text, text, text, text, text, text, text);
 
 create or replace function public.increment_site_visits(
   visitor_country text default null,
@@ -103,26 +81,4 @@ begin
 end;
 $$;
 
-create or replace function public.admin_list_recent_visits(admin_password text)
-returns setof public.site_visit_events
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if admin_password <> '2805' then
-    raise exception 'Senha administrativa inválida.';
-  end if;
-
-  return query
-  select *
-  from public.site_visit_events
-  order by created_at desc
-  limit 20;
-end;
-$$;
-
 revoke all on function public.increment_site_visits(text, text, text, text, text, text, text, text) from public;
-grant execute on function public.increment_site_visits(text, text, text, text, text, text, text, text) to anon;
-revoke all on function public.admin_list_recent_visits(text) from public;
-grant execute on function public.admin_list_recent_visits(text) to anon;

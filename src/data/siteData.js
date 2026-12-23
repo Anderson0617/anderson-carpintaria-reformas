@@ -45,8 +45,6 @@ import alvenaria5 from '../../assets/alvenaria-5.jpeg'
 
 const apresentacao = `${import.meta.env.BASE_URL}anderson-apresentacao-otimizada.jpeg`
 
-export const SITE_PASSWORD = '2805'
-
 export const heroButtons = [
   { label: 'Falar no WhatsApp', href: 'https://wa.me/5548991691906?text=Olá%20Gostaria%20de%20Mais%20Informações%20Desde%20Já%20agradeço.', variant: 'secondary' },
 ]

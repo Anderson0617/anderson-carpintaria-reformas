@@ -50,7 +50,7 @@ function getCorsHeaders(request, env) {
   const origin = normalizeOrigin(request.headers.get('Origin'))
   const headers = {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     Vary: 'Origin',
   }
 
@@ -59,12 +59,6 @@ function getCorsHeaders(request, env) {
   }
 
   return headers
-}
-
-function assertAllowedOrigin(request, env) {
-  if (!isAllowedOrigin(request, env)) {
-    throw new Error('Origin não permitida.')
-  }
 }
 
 function getGithubToken(env) {
@@ -80,7 +74,7 @@ function getGithubToken(env) {
 
 function assertConfigured(env) {
   const githubToken = getGithubToken(env)
-  const required = ['ADMIN_PUBLISH_KEY', 'GITHUB_OWNER', 'GITHUB_REPO', 'GITHUB_BRANCH']
+  const required = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'GITHUB_OWNER', 'GITHUB_REPO', 'GITHUB_BRANCH']
 
   const missing = required.filter((key) => !env[key])
   if (!githubToken) {
@@ -91,13 +85,7 @@ function assertConfigured(env) {
   }
 }
 
-function checkRateLimit(request) {
-  const requester =
-    request.headers.get('CF-Connecting-IP') ||
-    request.headers.get('x-forwarded-for') ||
-    request.headers.get('Origin') ||
-    'unknown'
-
+function checkRateLimit(requester) {
   const now = Date.now()
   const previous = requestBuckets.get(requester) || 0
 
@@ -112,6 +100,32 @@ function checkRateLimit(request) {
       requestBuckets.delete(key)
     }
   }
+}
+
+async function authenticateAdministrator(authorization, env) {
+  const supabase = new URL(env.SUPABASE_URL)
+  if (supabase.protocol !== 'https:' || supabase.username || supabase.password || supabase.pathname !== '/') {
+    throw new Error('SUPABASE_URL deve conter a origem HTTPS do projeto.')
+  }
+
+  const headers = { apikey: env.SUPABASE_PUBLISHABLE_KEY, Authorization: authorization }
+  const identity = await fetch(new URL('/auth/v1/user', supabase), { headers, redirect: 'error' })
+  if (identity.status === 401 || identity.status === 403) return { status: 401 }
+  if (!identity.ok) throw new Error('Não foi possível validar a sessão no Supabase.')
+
+  const user = await identity.json()
+  if (typeof user?.id !== 'string' || !user.id || user.is_anonymous) return { status: 401 }
+
+  const authorizationCheck = await fetch(new URL('/rest/v1/rpc/is_site_admin', supabase), {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: '{}',
+    redirect: 'error',
+  })
+  if (authorizationCheck.status === 401 || authorizationCheck.status === 403) return { status: 403 }
+  if (!authorizationCheck.ok) throw new Error('Não foi possível verificar a autorização administrativa.')
+
+  return (await authorizationCheck.json()) === true ? { userId: user.id } : { status: 403 }
 }
 
 function sanitizeSlug(name) {
@@ -473,13 +487,6 @@ async function syncPublishedContent(
       comment: rawItem.comment,
       createdAt: rawItem.createdAt || now,
       publishedAt: now,
-      country: rawItem.country ?? null,
-      countryCode: rawItem.countryCode ?? null,
-      region: rawItem.region ?? null,
-      regionCode: rawItem.regionCode ?? null,
-      city: rawItem.city ?? null,
-      neighborhood: rawItem.neighborhood ?? null,
-      precision: rawItem.precision ?? 'unknown',
     }
 
     deletedManifest.hiddenReviewIds = removeHiddenIds(deletedManifest.hiddenReviewIds, [rawItem.id])
@@ -635,21 +642,29 @@ export default {
     }
 
     try {
-      assertConfigured(env)
-      assertAllowedOrigin(request, env)
-      checkRateLimit(request)
+      const authorization = request.headers.get('Authorization')
+      if (!/^Bearer \S+$/i.test(authorization ?? '')) {
+        return json({ ok: false, message: 'Sessão administrativa necessária.' }, 401, corsHeaders)
+      }
 
-      const payload = await request.json().catch(() => ({}))
-      if (payload?.adminCredential !== env.ADMIN_PUBLISH_KEY) {
+      assertConfigured(env)
+      const administrator = await authenticateAdministrator(authorization, env)
+      if (administrator.status) {
         return json(
           {
             ok: false,
-            message: 'Credencial administrativa inválida.',
+            message: administrator.status === 401 ? 'Sessão inválida ou expirada.' : 'Acesso administrativo negado.',
             timestamp: new Date().toISOString(),
           },
-          401,
+          administrator.status,
           corsHeaders,
         )
+      }
+
+      checkRateLimit(administrator.userId)
+      const payload = await request.json().catch(() => null)
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return json({ ok: false, message: 'Dados de publicação inválidos.' }, 400, corsHeaders)
       }
 
       if (

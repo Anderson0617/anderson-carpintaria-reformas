@@ -7,7 +7,6 @@ import ReviewSection from './components/ReviewSection'
 import { deckCarousel } from './data/workCarousels'
 import { trackWhatsAppClick } from './lib/analytics'
 import {
-  SITE_PASSWORD,
   defaultDraftContent,
   defaultPublishedContent,
   defaultPublishedReviews,
@@ -36,7 +35,7 @@ import {
   uploadGalleryEntry,
 } from './lib/gallery'
 import { loadState, saveState } from './lib/storage'
-import { isSupabaseConfigured } from './lib/supabase'
+import { clearStoredAdminSession, getSupabaseClient, isSupabaseConfigured, supabase } from './lib/supabase'
 import {
   countGoogleSiteVisits,
   getCachedGoogleVisitCount,
@@ -303,9 +302,10 @@ function App() {
   const [githubPublicReviews, setGithubPublicReviews] = useState(() => [])
   const [adminOpen, setAdminOpen] = useState(false)
   const [passwordModalOpen, setPasswordModalOpen] = useState(false)
+  const [loginEmail, setLoginEmail] = useState('')
   const [passwordValue, setPasswordValue] = useState('')
   const [passwordError, setPasswordError] = useState('')
-  const [adminCredential, setAdminCredential] = useState('')
+  const [adminAuthPending, setAdminAuthPending] = useState(false)
   const [publishMessage, setPublishMessage] = useState('')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [adminReviewsLoading, setAdminReviewsLoading] = useState(false)
@@ -332,6 +332,74 @@ function App() {
   const mobileMenuRef = useRef(null)
   const serviceGridRef = useRef(null)
   const publishTimeoutRef = useRef(null)
+  const activeAdministrator = useRef(null)
+  const adminRestorationBlocked = useRef(false)
+
+  useEffect(() => {
+    if (!supabase) return
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const current = activeAdministrator.current
+      if (current && current.userId !== session?.user?.id) {
+        closeAdminPanel()
+      }
+    })
+
+    return () => subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => {
+    if (!adminOpen) return
+
+    async function refreshAdminAccess() {
+      const current = activeAdministrator.current
+      if (!current) return
+
+      try {
+        if (!await hasAdminAccess() && activeAdministrator.current === current) {
+          closeAdminPanel()
+        }
+      } catch {
+        // Uma falha de rede não concede acesso aos dados ou ao Worker.
+      }
+    }
+
+    function refreshAdminMedia() {
+      if (document.visibilityState === 'visible') {
+        refreshAdminGalleryEntries({ silent: true })
+      }
+    }
+
+    const interval = window.setInterval(refreshAdminMedia, 10 * 60 * 1000)
+    window.addEventListener('focus', refreshAdminAccess)
+    document.addEventListener('visibilitychange', refreshAdminMedia)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('focus', refreshAdminAccess)
+      document.removeEventListener('visibilitychange', refreshAdminMedia)
+    }
+  }, [adminOpen])
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return
+
+    const refreshInterval = 45 * 60 * 1000
+    let lastRefresh = Date.now()
+    function refreshPublicMedia() {
+      if (document.visibilityState !== 'visible' || Date.now() - lastRefresh < refreshInterval) return
+
+      lastRefresh = Date.now()
+      refreshPublicGalleryEntries({ silent: true })
+      refreshPublicEditableMedia({ silent: true })
+    }
+
+    const interval = window.setInterval(refreshPublicMedia, refreshInterval)
+    document.addEventListener('visibilitychange', refreshPublicMedia)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', refreshPublicMedia)
+    }
+  }, [])
 
   useEffect(() => {
     setSiteState(loadStoredSiteState())
@@ -762,10 +830,13 @@ function App() {
   }
 
   async function refreshAdminReviews({ silent = false } = {}) {
+    const current = activeAdministrator.current
+    if (!current) return null
     setAdminReviewsLoading(true)
 
     try {
-      const nextReviews = await listAdminReviews(SITE_PASSWORD)
+      const nextReviews = await listAdminReviews()
+      if (activeAdministrator.current !== current) return null
       setReviews(nextReviews)
       return nextReviews
     } catch (error) {
@@ -775,7 +846,7 @@ function App() {
       }
       return null
     } finally {
-      setAdminReviewsLoading(false)
+      if (activeAdministrator.current === current) setAdminReviewsLoading(false)
     }
   }
 
@@ -826,10 +897,13 @@ function App() {
   }
 
   async function refreshRecentVisits({ silent = false } = {}) {
+    const current = activeAdministrator.current
+    if (!current) return null
     setRecentVisitsLoading(true)
 
     try {
-      const nextVisits = await listRecentVisits(SITE_PASSWORD)
+      const nextVisits = await listRecentVisits()
+      if (activeAdministrator.current !== current) return null
       setRecentVisits(nextVisits)
       return nextVisits
     } catch (error) {
@@ -839,7 +913,7 @@ function App() {
       }
       return null
     } finally {
-      setRecentVisitsLoading(false)
+      if (activeAdministrator.current === current) setRecentVisitsLoading(false)
     }
   }
 
@@ -858,10 +932,13 @@ function App() {
   }
 
   async function refreshAdminGalleryEntries({ silent = false } = {}) {
+    const current = activeAdministrator.current
+    if (!current) return null
     setGalleryLoading(true)
 
     try {
-      const nextEntries = await listAdminGalleryEntries(SITE_PASSWORD)
+      const nextEntries = await listAdminGalleryEntries()
+      if (activeAdministrator.current !== current) return null
       setGalleryEntries(nextEntries)
       return nextEntries
     } catch (error) {
@@ -871,7 +948,7 @@ function App() {
       }
       return null
     } finally {
-      setGalleryLoading(false)
+      if (activeAdministrator.current === current) setGalleryLoading(false)
     }
   }
 
@@ -905,27 +982,104 @@ function App() {
     }
   }
 
-  async function handlePasswordSubmit(event) {
-    event.preventDefault()
+  async function hasAdminAccess() {
+    const { data, error, status } = await getSupabaseClient().rpc('is_site_admin')
+    if (status === 401 || status === 403) return false
+    if (error) throw error
+    return data === true
+  }
 
-    if (passwordValue === SITE_PASSWORD) {
-      setAdminCredential(passwordValue)
-      setAdminOpen(true)
-      setPasswordModalOpen(false)
-      setPasswordValue('')
-      setPasswordError('')
-      await Promise.all([refreshAdminReviews(), refreshAdminGalleryEntries(), refreshRecentVisits()])
+  function closeAdminPanel() {
+    activeAdministrator.current = null
+    setAdminOpen(false)
+    setReviews([])
+    setGalleryEntries([])
+    setRecentVisits([])
+    setAdminReviewsLoading(false)
+    setGalleryLoading(false)
+    setRecentVisitsLoading(false)
+  }
+
+  function openAdminPanel(session) {
+    adminRestorationBlocked.current = false
+    activeAdministrator.current = { userId: session.user.id }
+    setAdminOpen(true)
+    setPasswordModalOpen(false)
+    setPasswordValue('')
+    setPasswordError('')
+    void Promise.all([refreshAdminReviews(), refreshAdminGalleryEntries(), refreshRecentVisits()])
+  }
+
+  async function handleAdminEntry() {
+    if (adminAuthPending) return
+    setPasswordError('')
+    if (adminRestorationBlocked.current) {
+      setPasswordModalOpen(true)
       return
     }
+    setAdminAuthPending(true)
 
-    setPasswordError('Senha incorreta.')
+    try {
+      const { data, error } = await getSupabaseClient().auth.getSession()
+      if (!error && data.session && await hasAdminAccess()) {
+        openAdminPanel(data.session)
+        return
+      }
+    } catch {
+      setPasswordError('Não foi possível verificar a sessão administrativa.')
+    } finally {
+      setAdminAuthPending(false)
+    }
+
+    setPasswordModalOpen(true)
+  }
+
+  async function handlePasswordSubmit(event) {
+    event.preventDefault()
+    if (adminAuthPending) return
+    setAdminAuthPending(true)
+    setPasswordError('')
+
+    try {
+      const client = getSupabaseClient()
+      const { data, error } = await client.auth.signInWithPassword({ email: loginEmail.trim(), password: passwordValue })
+      if (error || !data.session) {
+        setPasswordError('Não foi possível entrar com essas credenciais.')
+      } else if (await hasAdminAccess()) {
+        openAdminPanel(data.session)
+      } else {
+        await client.auth.signOut({ scope: 'local' })
+        setPasswordError('Esta conta não tem acesso administrativo.')
+      }
+    } catch {
+      setPasswordError('Não foi possível validar o acesso administrativo.')
+    } finally {
+      setPasswordValue('')
+      setAdminAuthPending(false)
+    }
+  }
+
+  async function handleAdminSignOut() {
+    setAdminAuthPending(true)
+    adminRestorationBlocked.current = true
+    closeAdminPanel()
+    try {
+      const { error } = await getSupabaseClient().auth.signOut({ scope: 'local' })
+      if (error) throw error
+      setLoginEmail('')
+    } catch {
+      clearStoredAdminSession()
+      showToast('A sessão foi fechada neste navegador, mas o servidor não confirmou a saída.')
+    } finally {
+      setAdminAuthPending(false)
+    }
   }
 
   async function publishSelectedGalleryEntries(entryIds) {
     try {
       if (isSupabaseConfigured && entryIds.length) {
         setGalleryMutationPending(true)
-        await publishSupabaseGalleryEntriesByIds(SITE_PASSWORD, entryIds)
+        await publishSupabaseGalleryEntriesByIds(entryIds)
         await Promise.all([
           refreshAdminGalleryEntries({ silent: true }),
           refreshPublicGalleryEntries({ silent: true }),
@@ -943,7 +1097,7 @@ function App() {
     setReviewMutationPending(true)
 
     try {
-      await updateSupabaseReviewStatus(id, status, SITE_PASSWORD)
+      await updateSupabaseReviewStatus(id, status)
       await Promise.all([refreshAdminReviews({ silent: true }), refreshPublicReviews({ silent: true })])
     } catch (error) {
       console.error('Erro ao atualizar avaliação', error)
@@ -969,7 +1123,7 @@ function App() {
       return
     }
 
-    if (!adminCredential) {
+    if (!activeAdministrator.current) {
       setGithubPublishStatus('error')
       setGithubPublishMessage('Faça login no ADM novamente antes de publicar.')
       return
@@ -1014,13 +1168,6 @@ function App() {
         stars: review.stars,
         comment: review.comment,
         createdAt: review.createdAt,
-        country: review.country ?? null,
-        countryCode: review.countryCode ?? null,
-        region: review.region ?? null,
-        regionCode: review.regionCode ?? null,
-        city: review.city ?? null,
-        neighborhood: review.neighborhood ?? null,
-        precision: review.precision ?? 'unknown',
       }))
 
       for (const entry of selectedGalleryEntries) {
@@ -1040,7 +1187,7 @@ function App() {
         })
       }
 
-      const result = await publishGithubWorkflow(adminCredential, {
+      const result = await publishGithubWorkflow({
         galleryItems,
         reviewItems,
         galleryIdsToDelete: selectedGalleryIdsToDelete,
@@ -1117,7 +1264,7 @@ function App() {
       throw new Error('Supabase não configurado.')
     }
 
-    if (!adminCredential) {
+    if (!activeAdministrator.current) {
       setSupabaseMediaStatus('error')
       setSupabaseMediaMessage('Faça login no ADM novamente antes de enviar.')
       throw new Error('Faça login no ADM novamente antes de enviar.')
@@ -1163,7 +1310,6 @@ function App() {
 
     const uploadedUrls = await uploadEditableMediaAssets({
       assets: pendingAssets,
-      adminPassword: adminCredential,
     }).catch((error) => {
       if (Object.keys(pendingAssets).length) {
         throw error
@@ -1191,7 +1337,7 @@ function App() {
       try {
         await Promise.all(
           selectedPendingReviewIds.map((reviewId) =>
-            updateSupabaseReviewStatus(reviewId, 'approved', SITE_PASSWORD),
+            updateSupabaseReviewStatus(reviewId, 'approved'),
           ),
         )
         await Promise.all([refreshAdminReviews({ silent: true }), refreshPublicReviews({ silent: true })])
@@ -1210,7 +1356,7 @@ function App() {
         )
         await Promise.all(
           galleryEntriesToDelete.map(async (entry) => {
-            await deleteSupabaseGalleryEntry(entry, SITE_PASSWORD)
+            await deleteSupabaseGalleryEntry(entry)
             await deleteGalleryDraftFile(entry.id).catch(() => {})
           }),
         )
@@ -1229,7 +1375,7 @@ function App() {
 
       try {
         await Promise.all(
-          selectedReviewIdsToDelete.map((reviewId) => deleteSupabaseReview(reviewId, SITE_PASSWORD)),
+          selectedReviewIdsToDelete.map((reviewId) => deleteSupabaseReview(reviewId)),
         )
         await Promise.all([refreshAdminReviews({ silent: true }), refreshPublicReviews({ silent: true })])
         deletedReviews = true
@@ -1290,20 +1436,11 @@ function App() {
     setGalleryMutationPending(true)
 
     try {
-      const uploadedEntries = await Promise.all(
-        files.map((file) =>
-          uploadGalleryEntry({
-            file,
-            category,
-            adminPassword: SITE_PASSWORD,
-          }),
-        ),
-      )
-
-      await Promise.all(
-        uploadedEntries.map(async (entry, index) => {
+      const uploads = await Promise.allSettled(
+        files.map(async (file) => {
+          const entry = await uploadGalleryEntry({ file, category })
           try {
-            await saveGalleryDraftFile(entry.id, files[index])
+            await saveGalleryDraftFile(entry.id, file)
           } catch (error) {
             console.error('Erro ao salvar rascunho local da foto', error)
             showToast('Foto enviada ao Supabase, mas não foi guardada neste navegador para publicar pelo GitHub.')
@@ -1312,6 +1449,8 @@ function App() {
       )
 
       await refreshAdminGalleryEntries({ silent: true })
+      const failed = uploads.find((result) => result.status === 'rejected')
+      if (failed) throw failed.reason
     } catch (error) {
       console.error('Erro ao subir novas fotos', error)
       showToast(getReviewErrorMessage(error, 'Não foi possível subir as novas fotos.'))
@@ -1330,7 +1469,7 @@ function App() {
     )
 
     try {
-      await updateGalleryEntryDescription(id, description, SITE_PASSWORD)
+      await updateGalleryEntryDescription(id, description)
       await refreshPublicGalleryEntries({ silent: true })
     } catch (error) {
       console.error('Erro ao atualizar legenda da foto', error)
@@ -1352,7 +1491,7 @@ function App() {
     setGalleryMutationPending(true)
 
     try {
-      await deleteSupabaseGalleryEntry(entry, SITE_PASSWORD)
+      await deleteSupabaseGalleryEntry(entry)
       await deleteGalleryDraftFile(id).catch(() => {})
       await Promise.all([
         refreshAdminGalleryEntries({ silent: true }),
@@ -1375,7 +1514,7 @@ function App() {
     setReviewMutationPending(true)
 
     try {
-      await deleteSupabaseReview(id, SITE_PASSWORD)
+      await deleteSupabaseReview(id)
       await Promise.all([refreshAdminReviews({ silent: true }), refreshPublicReviews({ silent: true })])
       showToast('Avaliação excluída.')
     } catch (error) {
@@ -1688,7 +1827,7 @@ function App() {
             type="button"
             className="admin-key"
             aria-label="Abrir acesso administrativo"
-            onClick={() => setPasswordModalOpen(true)}
+            onClick={handleAdminEntry}
           >
             <span>⌘</span>
           </button>
@@ -1697,31 +1836,39 @@ function App() {
 
       {passwordModalOpen ? (
         <div className="password-modal">
-          <div className="password-modal__backdrop" onClick={() => setPasswordModalOpen(false)} />
+          <div className="password-modal__backdrop" onClick={() => {
+            if (!adminAuthPending) {
+              setPasswordModalOpen(false)
+              setPasswordValue('')
+            }
+          }} />
           <form className="password-modal__content panel" onSubmit={handlePasswordSubmit}>
             <p className="section-copy__label">Acesso restrito</p>
-            <h3>Senha do ADM</h3>
+            <h3>Entrar no ADM</h3>
             <input
-              type="text"
-              name="username"
+              type="email"
+              name="email"
               autoComplete="username"
-              tabIndex={-1}
-              aria-hidden="true"
-              className="sr-only"
+              aria-label="E-mail"
+              value={loginEmail}
+              onChange={(event) => setLoginEmail(event.target.value)}
+              placeholder="E-mail"
+              required
             />
             <input
               type="password"
               name="current-password"
-              inputMode="numeric"
-              autoComplete="new-password"
+              autoComplete="current-password"
+              aria-label="Senha"
               value={passwordValue}
               onChange={(event) => setPasswordValue(event.target.value)}
               placeholder="Digite a senha"
+              required
             />
-            <button type="submit" className="button button--primary button--full">
-              Entrar
+            <button type="submit" className="button button--primary button--full" disabled={adminAuthPending}>
+              {adminAuthPending ? 'Entrando...' : 'Entrar'}
             </button>
-            {passwordError ? <p className="form-feedback">{passwordError}</p> : null}
+            {passwordError ? <p className="form-feedback" role="alert">{passwordError}</p> : null}
           </form>
         </div>
       ) : null}
@@ -1737,10 +1884,8 @@ function App() {
           extraPhotos={adminExtraPhotos}
           extraPhotosLoading={galleryLoading}
           extraPhotoActionPending={galleryMutationPending}
-          onClose={() => {
-            setAdminOpen(false)
-            setAdminCredential('')
-          }}
+          onClose={closeAdminPanel}
+          onSignOut={handleAdminSignOut}
           onAddExtraPhotos={handleAddExtraPhotos}
           onUpdateExtraPhoto={handleUpdateExtraPhoto}
           onDeletePendingExtraPhoto={handleDeletePendingExtraPhoto}
