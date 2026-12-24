@@ -1,3 +1,5 @@
+import { AnalyticsUnavailable, getAnalyticsStatistics } from './analytics.js'
+
 const RATE_LIMIT_WINDOW_MS = 3_000
 const requestBuckets = new Map()
 const GALLERY_JSON_PATH = 'public/published/gallery.json'
@@ -49,7 +51,7 @@ function isAllowedOrigin(request, env) {
 function getCorsHeaders(request, env) {
   const origin = normalizeOrigin(request.headers.get('Origin'))
   const headers = {
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     Vary: 'Origin',
   }
@@ -72,9 +74,9 @@ function getGithubToken(env) {
   )
 }
 
-function assertConfigured(env) {
+function assertPublishConfigured(env) {
   const githubToken = getGithubToken(env)
-  const required = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'GITHUB_OWNER', 'GITHUB_REPO', 'GITHUB_BRANCH']
+  const required = ['GITHUB_OWNER', 'GITHUB_REPO', 'GITHUB_BRANCH']
 
   const missing = required.filter((key) => !env[key])
   if (!githubToken) {
@@ -103,6 +105,9 @@ function checkRateLimit(requester) {
 }
 
 async function authenticateAdministrator(authorization, env) {
+  if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) {
+    throw new Error('Configure SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY no Worker.')
+  }
   const supabase = new URL(env.SUPABASE_URL)
   if (supabase.protocol !== 'https:' || supabase.username || supabase.password || supabase.pathname !== '/') {
     throw new Error('SUPABASE_URL deve conter a origem HTTPS do projeto.')
@@ -602,6 +607,8 @@ async function dispatchGithubWorkflow(env) {
 export default {
   async fetch(request, env) {
     const corsHeaders = getCorsHeaders(request, env)
+    const url = new URL(request.url)
+    const analyticsRequest = url.pathname.replace(/\/+$/, '').endsWith('/analytics')
 
     if (request.method === 'OPTIONS') {
       if (!isAllowedOrigin(request, env)) {
@@ -617,7 +624,7 @@ export default {
       })
     }
 
-    if (request.method !== 'POST') {
+    if (request.method !== (analyticsRequest ? 'GET' : 'POST')) {
       return json(
         {
           ok: false,
@@ -647,7 +654,6 @@ export default {
         return json({ ok: false, message: 'Sessão administrativa necessária.' }, 401, corsHeaders)
       }
 
-      assertConfigured(env)
       const administrator = await authenticateAdministrator(authorization, env)
       if (administrator.status) {
         return json(
@@ -661,6 +667,17 @@ export default {
         )
       }
 
+      if (analyticsRequest) {
+        const days = url.searchParams.get('days') ?? '30'
+        if (!['7', '30', '90'].includes(days)) {
+          return json({ ok: false, message: 'Selecione um período de 7, 30 ou 90 dias.' }, 400, corsHeaders)
+        }
+
+        const statistics = await getAnalyticsStatistics(env, Number(days))
+        return json({ ok: true, ...statistics }, 200, corsHeaders)
+      }
+
+      assertPublishConfigured(env)
       checkRateLimit(administrator.userId)
       const payload = await request.json().catch(() => null)
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
@@ -714,6 +731,14 @@ export default {
         corsHeaders,
       )
     } catch (error) {
+      if (analyticsRequest) {
+        const configured = !(error instanceof AnalyticsUnavailable)
+        return json({
+          ok: false,
+          message: configured ? 'Não foi possível consultar o Google Analytics agora.' : error.message,
+        }, configured ? 502 : 503, corsHeaders)
+      }
+
       return json(
         {
           ok: false,

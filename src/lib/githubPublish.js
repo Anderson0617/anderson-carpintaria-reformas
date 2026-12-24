@@ -1,27 +1,21 @@
-import { getSupabaseClient } from './supabase'
+import { adminWorkerUrl, getAdminWorkerAccessToken } from './adminWorker'
 
-const workerUrl = import.meta.env.VITE_PUBLISH_WORKER_URL?.trim()
-
-export const isGithubPublishConfigured = Boolean(workerUrl)
+export const isGithubPublishConfigured = Boolean(adminWorkerUrl)
 
 export async function publishGithubWorkflow(
   { galleryItems = [], reviewItems = [], galleryIdsToDelete = [], reviewIdsToDelete = [] } = {},
 ) {
-  if (!workerUrl) {
+  if (!adminWorkerUrl) {
     throw new Error('Endpoint do Worker não configurado. Preencha VITE_PUBLISH_WORKER_URL.')
   }
 
-  const { data, error } = await getSupabaseClient().auth.getSession()
-  if (error || !data?.session?.access_token) {
-    throw new Error('Faça login no ADM novamente antes de publicar.')
-  }
-
-  const response = await fetch(workerUrl, {
+  const accessToken = await getAdminWorkerAccessToken()
+  const response = await fetch(adminWorkerUrl, {
     method: 'POST',
     redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${data.session.access_token}`,
+      Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify({
       galleryItems,
