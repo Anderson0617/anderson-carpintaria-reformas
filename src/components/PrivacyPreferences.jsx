@@ -90,7 +90,7 @@ export default function PrivacyPreferences({ onLocationConsent }) {
       >
         <h2 id="privacy-notice-title">Cookies e privacidade</h2>
         <p>
-          Para uma melhor experiência, usamos o armazenamento do navegador e, com sua permissão, a localização aproximada.
+          Para uma melhor experiência, usamos o armazenamento do navegador e a localização aproximada para estudos de logística.
         </p>
         <div className="privacy-notice__actions">
           <button ref={rejectRef} type="button" className="button button--ghost" onClick={() => choose('denied')}>
