@@ -10,4 +10,3 @@ GITHUB_BRANCH = "main"
 ALLOWED_ORIGIN = "https://your-site.example"
 SUPABASE_URL = "https://your-project-ref.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_replace_me"
-# Configure GA4_PROPERTY_ID e GA4_SERVICE_ACCOUNT_JSON como secrets do Worker.

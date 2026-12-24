@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import AdminPanel, { updateByPath } from './components/AdminPanel'
-import AnalyticsConsent from './components/AnalyticsConsent'
+import PrivacyPreferences from './components/PrivacyPreferences'
 import Carousel from './components/Carousel'
 import IntroVideo from './components/IntroVideo'
 import ReviewSection from './components/ReviewSection'
 import { deckCarousel } from './data/workCarousels'
-import { trackWhatsAppClick } from './lib/analytics'
 import {
   defaultDraftContent,
   defaultPublishedContent,
@@ -42,6 +41,7 @@ import {
   getGoogleSiteVisits,
   listRecentVisits,
   incrementSiteVisits,
+  recordApproximateVisitLocation,
 } from './lib/visitors'
 import { getOrCreateVisitorSessionId } from './lib/location'
 import { isGithubPublishConfigured, publishGithubWorkflow } from './lib/githubPublish'
@@ -61,6 +61,7 @@ function createDefaultSiteState() {
 }
 
 const VISIT_SESSION_KEY = 'anderson-carpintaria-visit-registered'
+const VISIT_LOCATION_KEY = 'anderson-carpintaria-visit-location-recorded'
 const WHATSAPP_CATALOG_LINK = 'https://wa.me/5548991691906?text=Olá%20Gostaria%20de%20Mais%20Informações%20Desde%20Já%20agradeço.'
 
 function applyEditableMediaOverrides(content, overrides) {
@@ -317,6 +318,8 @@ function App() {
   const [galleryMutationPending, setGalleryMutationPending] = useState(false)
   const [visitCount, setVisitCount] = useState(0)
   const [visitCountReady, setVisitCountReady] = useState(false)
+  const [locationConsent, setLocationConsent] = useState(false)
+  const visitRegistration = useRef(null)
   const [recentVisits, setRecentVisits] = useState([])
   const [recentVisitsLoading, setRecentVisitsLoading] = useState(false)
   const [githubPublishPending, setGithubPublishPending] = useState(false)
@@ -736,9 +739,10 @@ function App() {
 
         if (isSupabaseConfigured && increment) {
           try {
-            await incrementSiteVisits({
+            visitRegistration.current = incrementSiteVisits({
               sessionId: getOrCreateVisitorSessionId(),
             })
+            await visitRegistration.current
           } catch (error) {
             console.error('Erro ao carregar contador do Supabase', error)
           }
@@ -800,6 +804,37 @@ function App() {
       window.removeEventListener('focus', handleWindowFocus)
     }
   }, [])
+
+  useEffect(() => {
+    if (!locationConsent || !isSupabaseConfigured) {
+      return
+    }
+
+    const controller = new AbortController()
+
+    async function recordVisitLocation() {
+      try {
+        if (window.sessionStorage.getItem(VISIT_LOCATION_KEY) === '1') {
+          return
+        }
+
+        await visitRegistration.current
+        if (!controller.signal.aborted && await recordApproximateVisitLocation(
+          getOrCreateVisitorSessionId(),
+          controller.signal,
+        )) {
+          window.sessionStorage.setItem(VISIT_LOCATION_KEY, '1')
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error('Não foi possível registrar a localização aproximada', error)
+        }
+      }
+    }
+
+    recordVisitLocation()
+    return () => controller.abort()
+  }, [locationConsent])
 
   function showToast(message) {
     setPublishMessage(message)
@@ -1578,7 +1613,6 @@ function App() {
       label: 'Falar no WhatsApp',
       href: WHATSAPP_CATALOG_LINK,
       variant: 'secondary',
-      onClick: () => trackWhatsAppClick('hero'),
     },
   ]
 
@@ -1809,7 +1843,6 @@ function App() {
                   href={WHATSAPP_CATALOG_LINK}
                   target="_blank"
                   rel="noreferrer"
-                  onClick={() => trackWhatsAppClick('footer')}
                 >
                   WhatsApp: {content.hero.whatsapp}
                 </a>
@@ -1820,7 +1853,7 @@ function App() {
 
             <p className="footer__closing">{content.footer.closing}</p>
             <p className="footer__count">Visitas: {visitCountReady ? visitCount.toLocaleString('pt-BR') : '...'}</p>
-            <AnalyticsConsent />
+            <PrivacyPreferences onLocationConsent={setLocationConsent} />
           </div>
 
           <button

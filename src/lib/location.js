@@ -19,7 +19,7 @@ export function formatApproxRegion(location) {
   }
 
   if (!parts.length) {
-    return 'Região não identificada'
+    return normalizeString(location.country) || normalizeString(location.countryCode) || 'Região não identificada'
   }
 
   return parts.join(' — ')

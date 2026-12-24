@@ -34,7 +34,7 @@ O site conta com:
 - ☁️ Worker Cloudflare para automações de publicação
 - 📊 Contador global de visitas
 - 📍 Histórico de visitas no Supabase, com a região dos registros anteriores quando disponível
-- 📈 Google Analytics 4 opcional, com preferência de privacidade no rodapé
+- Preferências de privacidade no rodapé para autorizar a localização aproximada das visitas
 - 🧰 Fluxo duplo de publicação: Supabase e GitHub
 
 ## 🚀 Tecnologias utilizadas
@@ -68,15 +68,11 @@ O site conta com:
 - ✅ Keepalive local para apoiar o uso contínuo do Supabase
 - ✅ Deploy automatizado pelo GitHub Actions
 
-## Google Analytics 4
+## Visitas e privacidade
 
-Quando habilitado no build de produção, o site carrega a tag `G-NCWMVH8XJT` somente após o visitante aceitar os cookies de análise. O evento `whatsapp_click` usa o parâmetro `placement` com os valores `hero` e `footer`.
+O contador público e o histórico do Supabase funcionam com qualquer escolha de privacidade. Se o visitante permitir, o site consulta o Worker configurado em `VITE_PUBLISH_WORKER_URL` e registra o país, o estado ou a região e a cidade aproximados da visita, conforme os dados disponíveis na Cloudflare. O site não solicita localização precisa e não grava IP, coordenadas ou bairro nas novas visitas.
 
-O GA4 vem desativado no build. A configuração atual do fluxo tem **Medição otimizada** e **Permitir recursos de dados fornecidos pelo usuário** ativadas. A coleta automática de cliques externos pode enviar o endereço completo do WhatsApp, incluindo o número de telefone e o texto de abertura.
-
-Para habilitar a integração, desative a **Medição otimizada** em **Administrador → Fluxos de dados → fluxo da Web** e desative **Permitir recursos de dados fornecidos pelo usuário** em **Configurar definições da tag**. Depois, defina `VITE_GA4_ENABLED=true` no ambiente do build de produção. No GitHub Actions, use uma variável do repositório com esse nome. A preferência do visitante continua sendo exigida.
-
-O contador público e o histórico do Supabase são independentes do GA4. Novas visitas e avaliações são registradas sem consultar a localização por IP.
+Para ativar o recurso, aplique a migração `20261224124211_visitor_location_privacy.sql` após a migração de autenticação administrativa. Atualize o Worker antes de publicar o site. Mantenha a origem do site em `ALLOWED_ORIGIN` para atender às consultas do navegador.
 
 ## 🧭 Fluxo de publicação
 

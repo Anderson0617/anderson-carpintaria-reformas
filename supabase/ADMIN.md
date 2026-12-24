@@ -32,5 +32,3 @@ O botão de acesso no rodapé abre o painel com e-mail e senha do Supabase Auth.
 - Para recuperar acesso administrativo, crie outra conta confirmada e adicione seu UUID via SQL Editor. Se uma exclusão ou um upload tiver resposta inconclusiva, confira a referência na tabela e o objeto pelo Dashboard antes de repetir ou remover arquivos órfãos. Use a API ou o Dashboard do Storage para remover objetos.
 
 Referências oficiais. [Sessões do Supabase Auth](https://supabase.com/docs/guides/auth/sessions), [chaves da API](https://supabase.com/docs/guides/getting-started/api-keys) e [controle de acesso do Storage](https://supabase.com/docs/guides/storage/security/access-control).
-
-Para configurar as estatísticas do painel, consulte o [guia do GA4 no Worker](../cloudflare-worker/ANALYTICS.md).

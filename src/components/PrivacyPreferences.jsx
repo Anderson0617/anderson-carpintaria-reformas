@@ -1,51 +1,41 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  ANALYTICS_CONSENT_KEY,
-  applyAnalyticsConsent,
-  isAnalyticsEnabled,
-  readAnalyticsConsent,
-  saveAnalyticsConsent,
-} from '../lib/analytics'
 
-export default function AnalyticsConsent() {
-  const [available, setAvailable] = useState(false)
+const LOCATION_CONSENT_KEY = 'anderson-carpintaria-location-consent'
+
+export default function PrivacyPreferences({ onLocationConsent }) {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef(null)
   const rejectRef = useRef(null)
   const openedFromFooter = useRef(false)
 
   useEffect(() => {
-    if (!isAnalyticsEnabled) {
-      return
-    }
-
     function syncConsent() {
-      const consent = readAnalyticsConsent()
-      applyAnalyticsConsent(consent)
-      setOpen(consent === null)
+      let consent = null
+      try {
+        consent = window.localStorage.getItem(LOCATION_CONSENT_KEY)
+      } catch {
+        // The visitor can still choose for this page when storage is blocked.
+      }
+      onLocationConsent(consent === 'granted')
+      setOpen(consent !== 'granted' && consent !== 'denied')
     }
 
     function handleStorage(event) {
-      if (event.key === ANALYTICS_CONSENT_KEY || event.key === null) {
+      if (event.key === LOCATION_CONSENT_KEY || event.key === null) {
         syncConsent()
       }
     }
 
     syncConsent()
-    setAvailable(true)
     window.addEventListener('storage', handleStorage)
     return () => window.removeEventListener('storage', handleStorage)
-  }, [])
+  }, [onLocationConsent])
 
   useEffect(() => {
     if (open && openedFromFooter.current) {
       rejectRef.current.focus()
     }
   }, [open])
-
-  if (!available) {
-    return null
-  }
 
   function close() {
     setOpen(false)
@@ -56,7 +46,12 @@ export default function AnalyticsConsent() {
   }
 
   function choose(consent) {
-    saveAnalyticsConsent(consent)
+    try {
+      window.localStorage.setItem(LOCATION_CONSENT_KEY, consent)
+    } catch {
+      // The choice still applies to the open page.
+    }
+    onLocationConsent(consent === 'granted')
     close()
   }
 
@@ -76,16 +71,16 @@ export default function AnalyticsConsent() {
         type="button"
         className="privacy-preferences"
         aria-expanded={open}
-        aria-controls="analytics-consent"
+        aria-controls="privacy-notice"
         onClick={toggle}
       >
         Preferências de privacidade
       </button>
 
       <section
-        id="analytics-consent"
-        className="analytics-consent"
-        aria-labelledby="analytics-consent-title"
+        id="privacy-notice"
+        className="privacy-notice"
+        aria-labelledby="privacy-notice-title"
         hidden={!open}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -93,17 +88,17 @@ export default function AnalyticsConsent() {
           }
         }}
       >
-        <h2 id="analytics-consent-title">Cookies de análise</h2>
+        <h2 id="privacy-notice-title">Cookies e privacidade</h2>
         <p>
-          Com sua permissão, o Google Analytics mede visitas e cliques no WhatsApp.
-          Você pode mudar sua escolha nas preferências de privacidade.
+          Usamos o armazenamento do navegador para manter o contador e lembrar sua escolha.
+          Com sua permissão, registramos a cidade e a região aproximadas da visita.
         </p>
-        <div className="analytics-consent__actions">
+        <div className="privacy-notice__actions">
           <button ref={rejectRef} type="button" className="button button--ghost" onClick={() => choose('denied')}>
             Recusar
           </button>
           <button type="button" className="button button--ghost" onClick={() => choose('granted')}>
-            Aceitar
+            Permitir localização aproximada
           </button>
         </div>
       </section>

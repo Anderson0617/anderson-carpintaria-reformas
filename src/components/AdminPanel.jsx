@@ -1,7 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { formatApproxRegion } from '../lib/location'
-
-const AdminAnalytics = lazy(() => import('./AdminAnalytics'))
 
 function updateByPath(source, path, value) {
   const keys = path.split('.')
@@ -175,7 +173,7 @@ function VisitorsPanel({ visitCount, visits, loading }) {
           <span className="panel__label">Visitantes</span>
           <h3>Visitantes: {visitCount.toLocaleString('pt-BR')}</h3>
         </div>
-        <span className="admin-insights__hint">{open ? 'Ocultar últimos 20' : 'Ver últimos 20'}</span>
+        <span className="admin-insights__hint">{open ? 'Ocultar últimos 40' : 'Ver últimos 40'}</span>
       </button>
 
       {open ? (
@@ -198,30 +196,6 @@ function VisitorsPanel({ visitCount, visits, loading }) {
           )}
         </div>
       ) : null}
-    </section>
-  )
-}
-
-function AnalyticsDisclosure() {
-  const [open, setOpen] = useState(false)
-
-  return (
-    <section className="panel admin-block admin-insights">
-      <button type="button" className="admin-insights__trigger" aria-expanded={open}
-        aria-controls="admin-analytics-content" onClick={() => setOpen((current) => !current)}>
-        <div>
-          <span className="panel__label">Google Analytics 4</span>
-          <h3>Estatísticas do site</h3>
-        </div>
-        <span className="admin-insights__hint">{open ? 'Ocultar estatísticas' : 'Ver estatísticas'}</span>
-      </button>
-      <div id="admin-analytics-content" hidden={!open}>
-        {open ? (
-          <Suspense fallback={<p className="admin-empty" role="status">Carregando estatísticas do GA4…</p>}>
-            <AdminAnalytics />
-          </Suspense>
-        ) : null}
-      </div>
     </section>
   )
 }
@@ -471,7 +445,6 @@ function AdminPanel({
         </header>
 
         <VisitorsPanel visitCount={visitCount} visits={recentVisits} loading={recentVisitsLoading} />
-        <AnalyticsDisclosure />
 
         <ExtraPhotoManager
           title="Carpintaria"

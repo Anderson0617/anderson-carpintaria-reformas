@@ -1,5 +1,3 @@
-import { AnalyticsUnavailable, getAnalyticsStatistics } from './analytics.js'
-
 const RATE_LIMIT_WINDOW_MS = 3_000
 const requestBuckets = new Map()
 const GALLERY_JSON_PATH = 'public/published/gallery.json'
@@ -61,6 +59,21 @@ function getCorsHeaders(request, env) {
   }
 
   return headers
+}
+
+function approximateVisitLocation(geography) {
+  const countryCode = geography?.country
+  const regionCode = geography?.regionCode
+  const placeName = (value) => typeof value === 'string' && /^[\p{L}\p{M} .’'()\-]{1,100}$/u.test(value.trim())
+    ? value.trim()
+    : null
+
+  return {
+    countryCode: /^[A-Z]{2}$/.test(countryCode ?? '') && countryCode !== 'XX' ? countryCode : null,
+    regionCode: /^[A-Z0-9]{1,3}$/.test(regionCode ?? '') ? regionCode : null,
+    region: placeName(geography?.region),
+    city: placeName(geography?.city),
+  }
 }
 
 function getGithubToken(env) {
@@ -608,7 +621,7 @@ export default {
   async fetch(request, env) {
     const corsHeaders = getCorsHeaders(request, env)
     const url = new URL(request.url)
-    const analyticsRequest = url.pathname.replace(/\/+$/, '').endsWith('/analytics')
+    const locationRequest = url.pathname.replace(/\/+$/, '').endsWith('/visit-location')
 
     if (request.method === 'OPTIONS') {
       if (!isAllowedOrigin(request, env)) {
@@ -624,7 +637,7 @@ export default {
       })
     }
 
-    if (request.method !== (analyticsRequest ? 'GET' : 'POST')) {
+    if (request.method !== (locationRequest ? 'GET' : 'POST')) {
       return json(
         {
           ok: false,
@@ -648,6 +661,10 @@ export default {
       )
     }
 
+    if (locationRequest) {
+      return json(approximateVisitLocation(request.cf), 200, corsHeaders)
+    }
+
     try {
       const authorization = request.headers.get('Authorization')
       if (!/^Bearer \S+$/i.test(authorization ?? '')) {
@@ -665,16 +682,6 @@ export default {
           administrator.status,
           corsHeaders,
         )
-      }
-
-      if (analyticsRequest) {
-        const days = url.searchParams.get('days') ?? '30'
-        if (!['7', '30', '90'].includes(days)) {
-          return json({ ok: false, message: 'Selecione um período de 7, 30 ou 90 dias.' }, 400, corsHeaders)
-        }
-
-        const statistics = await getAnalyticsStatistics(env, Number(days))
-        return json({ ok: true, ...statistics }, 200, corsHeaders)
       }
 
       assertPublishConfigured(env)
@@ -731,14 +738,6 @@ export default {
         corsHeaders,
       )
     } catch (error) {
-      if (analyticsRequest) {
-        const configured = !(error instanceof AnalyticsUnavailable)
-        return json({
-          ok: false,
-          message: configured ? 'Não foi possível consultar o Google Analytics agora.' : error.message,
-        }, configured ? 502 : 503, corsHeaders)
-      }
-
       return json(
         {
           ok: false,

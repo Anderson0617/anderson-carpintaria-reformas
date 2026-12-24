@@ -1,4 +1,5 @@
 import { getPublicSupabaseClient, getSupabaseClient } from './supabase'
+import { adminWorkerUrl } from './adminWorker'
 
 const VISITS_TABLE = 'site_visits'
 const VISITS_ROW_ID = 1
@@ -148,17 +149,10 @@ export async function getSiteVisits() {
   return normalizeVisitCount(data?.total_visits)
 }
 
-export async function incrementSiteVisits({ location = null, sessionId = null } = {}) {
+export async function incrementSiteVisits({ sessionId = null } = {}) {
   const supabase = getPublicSupabaseClient()
   const { data, error } = await supabase.rpc('increment_site_visits', {
-    visitor_country: location?.country ?? null,
-    visitor_country_code: location?.countryCode ?? null,
-    visitor_region: location?.region ?? null,
-    visitor_region_code: location?.regionCode ?? null,
-    visitor_city: location?.city ?? null,
-    visitor_neighborhood: location?.neighborhood ?? null,
-    visitor_precision: location?.precision ?? 'unknown',
-    visitor_session_id: sessionId ?? null,
+    visitor_session_id: sessionId,
   })
 
   if (error) {
@@ -166,6 +160,50 @@ export async function incrementSiteVisits({ location = null, sessionId = null } 
   }
 
   return normalizeVisitCount(data)
+}
+
+export async function recordApproximateVisitLocation(sessionId, signal) {
+  if (!adminWorkerUrl) {
+    return false
+  }
+
+  const url = new URL(adminWorkerUrl)
+  url.pathname = url.pathname.replace(/\/+$/, '') + '/visit-location'
+  url.search = ''
+  url.hash = ''
+
+  const response = await fetch(url, {
+    mode: 'cors',
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    redirect: 'error',
+    cache: 'no-store',
+    signal,
+  })
+
+  if (!response.ok || response.status === 204 || signal.aborted) {
+    return false
+  }
+
+  const { countryCode, region, regionCode, city } = await response.json()
+  if (signal.aborted || !(countryCode || region || regionCode || city)) {
+    return false
+  }
+
+  const supabase = getPublicSupabaseClient()
+  const { data, error } = await supabase.rpc('set_site_visit_location', {
+    visit_session_id: sessionId,
+    visit_country_code: countryCode ?? null,
+    visit_region: region ?? null,
+    visit_region_code: regionCode ?? null,
+    visit_city: city ?? null,
+  }).abortSignal(signal)
+
+  if (error) {
+    throw error
+  }
+
+  return data === true
 }
 
 export async function listRecentVisits() {

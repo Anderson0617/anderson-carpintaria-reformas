@@ -987,7 +987,7 @@ textarea {
   text-underline-offset: 0.2em;
 }
 
-.analytics-consent {
+.privacy-notice {
   position: fixed;
   z-index: 36;
   bottom: max(12px, env(safe-area-inset-bottom));
@@ -1003,27 +1003,27 @@ textarea {
   box-shadow: var(--shadow);
 }
 
-.analytics-consent h2 {
+.privacy-notice h2 {
   font-size: 1.125rem;
 }
 
-.analytics-consent p {
+.privacy-notice p {
   margin: 6px 0 12px;
   color: var(--muted);
 }
 
-.analytics-consent__actions {
+.privacy-notice__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.analytics-consent__actions .button {
+.privacy-notice__actions .button {
   min-height: 44px;
 }
 
 .privacy-preferences:focus-visible,
-.analytics-consent .button:focus-visible {
+.privacy-notice .button:focus-visible {
   outline: 2px solid var(--accent-strong);
   outline-offset: 2px;
 }

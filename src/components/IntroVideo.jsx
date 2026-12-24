@@ -7,19 +7,70 @@ export default function IntroVideo({ media, quote, description }) {
   useEffect(() => {
     const video = videoRef.current
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-    if (!window.IntersectionObserver || reducedMotion.matches || navigator.connection?.saveData) {
+    if (!window.IntersectionObserver) {
+      video.src = media
       return
     }
 
-    const autoplayVisibility = 0.6
+    const desktopPlayback = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    const manualPlayback = reducedMotion.matches || navigator.connection?.saveData
+    const autoplayVisibility = desktopPlayback ? 0.25 : 0.6
     let inView = false
+    let download = null
+    let bufferedUrl = null
     const observer = new IntersectionObserver(([entry]) => {
       inView = entry.intersectionRatio >= autoplayVisibility
-      if (inView && !reducedMotion.matches) {
-        video.preload = 'auto'
-        playWhenBuffered()
+      if (entry.isIntersecting && (manualPlayback || reducedMotion.matches)) {
+        video.src = media
+        stopAutoplay()
+      } else if (inView) {
+        if (desktopPlayback) {
+          bufferDesktopVideo()
+        } else {
+          bufferNativeVideo()
+        }
       }
-    }, { threshold: autoplayVisibility })
+    }, { threshold: [0, autoplayVisibility] })
+
+    function bufferNativeVideo() {
+      video.preload = 'auto'
+      if (!video.hasAttribute('src')) {
+        video.src = media
+      }
+      playWhenBuffered()
+    }
+
+    async function bufferDesktopVideo() {
+      if (bufferedUrl) {
+        playWhenBuffered()
+        return
+      }
+      if (download) {
+        return
+      }
+
+      // A complete local copy keeps desktop loops independent of HTTP ranges and browser cache.
+      download = new AbortController()
+      const { signal } = download
+      try {
+        const response = await fetch(media, { signal })
+        if (!response.ok) {
+          throw new Error('Vídeo indisponível')
+        }
+
+        const blob = await response.blob()
+        if (!signal.aborted && video.paused && !video.played.length) {
+          bufferedUrl = URL.createObjectURL(blob)
+          video.src = bufferedUrl
+          video.preload = 'auto'
+          playWhenBuffered()
+        }
+      } catch {
+        if (!signal.aborted) {
+          bufferNativeVideo()
+        }
+      }
+    }
 
     function playWhenBuffered() {
       if (!inView || reducedMotion.matches || video.readyState < video.HAVE_ENOUGH_DATA) {
@@ -38,6 +89,7 @@ export default function IntroVideo({ media, quote, description }) {
 
     function stopAutoplay() {
       observer.disconnect()
+      download?.abort()
       video.removeEventListener('canplaythrough', playWhenBuffered)
       video.removeEventListener('play', stopAutoplay)
       window.removeEventListener('load', observeVideo)
@@ -52,7 +104,12 @@ export default function IntroVideo({ media, quote, description }) {
       window.addEventListener('load', observeVideo, { once: true })
     }
 
-    return stopAutoplay
+    return () => {
+      stopAutoplay()
+      if (bufferedUrl) {
+        URL.revokeObjectURL(bufferedUrl)
+      }
+    }
   }, [media])
 
   return (
@@ -72,9 +129,9 @@ export default function IntroVideo({ media, quote, description }) {
         aria-label="Etapas da montagem de um pergolado"
         aria-describedby="intro-video-description"
       >
-        <source src={media} type="video/mp4" />
         <a href={media}>Abrir vídeo da obra</a>
       </video>
+      <noscript><a href={media}>Abrir vídeo da obra</a></noscript>
       <p className="sr-only" id="intro-video-description">
         O vídeo mostra o pátio antes da obra, a montagem das vigas do pergolado e a área finalizada junto à piscina.
       </p>
