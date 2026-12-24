@@ -90,15 +90,14 @@ export default function PrivacyPreferences({ onLocationConsent }) {
       >
         <h2 id="privacy-notice-title">Cookies e privacidade</h2>
         <p>
-          Usamos o armazenamento do navegador para manter o contador e lembrar sua escolha.
-          Com sua permissão, registramos a cidade e a região aproximadas da visita.
+          Para uma melhor experiência, usamos o armazenamento do navegador e, com sua permissão, a localização aproximada.
         </p>
         <div className="privacy-notice__actions">
           <button ref={rejectRef} type="button" className="button button--ghost" onClick={() => choose('denied')}>
             Recusar
           </button>
           <button type="button" className="button button--ghost" onClick={() => choose('granted')}>
-            Permitir localização aproximada
+            Permitir
           </button>
         </div>
       </section>
